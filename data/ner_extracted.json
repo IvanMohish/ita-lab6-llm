@@ -1,0 +1,59 @@
+{
+  "document_metadata": {
+    "source_file": "ocr_result_clean.txt",
+    "model_name": "Babelscape/wikineural-multilingual-ner",
+    "aggregation_strategy": "simple",
+    "total_entities_found": 7
+  },
+  "entities": [
+    {
+      "entity_group": "PER",
+      "word": "Анастасія Вадимівна",
+      "score": 0.7971,
+      "start": 102,
+      "end": 121
+    },
+    {
+      "entity_group": "LOC",
+      "word": "Івано - Франківськ",
+      "score": 0.9437,
+      "start": 126,
+      "end": 142
+    },
+    {
+      "entity_group": "LOC",
+      "word": "Бучач",
+      "score": 0.9172,
+      "start": 194,
+      "end": 199
+    },
+    {
+      "entity_group": "LOC",
+      "word": "Поштомат",
+      "score": 0.6693,
+      "start": 201,
+      "end": 209
+    },
+    {
+      "entity_group": "LOC",
+      "word": "Галіцьа",
+      "score": 0.7388,
+      "start": 236,
+      "end": 243
+    },
+    {
+      "entity_group": "LOC",
+      "word": "Тернппільська О",
+      "score": 0.7181,
+      "start": 260,
+      "end": 275
+    },
+    {
+      "entity_group": "PER",
+      "word": "Нова Пошта ' Ів Микаипо Серг",
+      "score": 0.7212,
+      "start": 478,
+      "end": 507
+    }
+  ]
+}
