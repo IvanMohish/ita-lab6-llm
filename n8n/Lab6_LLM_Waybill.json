@@ -1,0 +1,376 @@
+{
+  "name": "ЛР6: LLM-екстракція накладної (Groq + HITL)",
+  "nodes": [
+    {
+      "id": "7192ae9b-e5ca-4c9c-be36-d04d1324220d",
+      "name": "Form Trigger",
+      "type": "n8n-nodes-base.formTrigger",
+      "typeVersion": 2.2,
+      "position": [
+        0,
+        0
+      ],
+      "webhookId": "ac194cfd-b180-40cc-8923-9ddf3d3e7d86",
+      "parameters": {
+        "formTitle": "ЛР6: OCR-текст накладної → LLM",
+        "formDescription": "Вставте сирий текст накладної після OCR (ЛР4). Сутності BERT (ЛР5) — необов'язково.",
+        "formFields": {
+          "values": [
+            {
+              "fieldLabel": "OCR-текст накладної",
+              "fieldType": "textarea",
+              "requiredField": true
+            },
+            {
+              "fieldLabel": "Сутності BERT (JSON, необов'язково)",
+              "fieldType": "textarea"
+            }
+          ]
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "c5c36264-c834-4016-b915-6ac73bf6d707",
+      "name": "Побудова промпту",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        220,
+        0
+      ],
+      "parameters": {
+        "jsCode": "// Формування тіла запиту до Groq (ті самі промпт і параметри, що в Colab)\nconst SYSTEM_PROMPT = \"Ти — експертний автономний модуль інтелектуального вилучення даних з логістичних документів. Тобі надано: 1) сирий текст експрес-накладної після OCR (Лаб. 4) — у ньому є помилки: схожі літери (А↔Н, Х↔Ж, И↔М), латиниця замість кирилиці, розірвані числа, переставлені рядки; 2) попередньо розпізнані моделлю BERT сутності (Лаб. 5) з класами PER/LOC/ORG і впевненістю. Твоє завдання — зіставити ці джерела, виправити шуми розпізнавання, визначити ролі (відправник, одержувач) та повернути СТРОГО валідний JSON за наданою схемою.\\nКонтракт схеми: {\\\"$defs\\\": {\\\"WaybillItem\\\": {\\\"properties\\\": {\\\"name\\\": {\\\"description\\\": \\\"Послуга або вантаж (напр., 'Доставка', 'Документи')\\\", \\\"title\\\": \\\"Name\\\", \\\"type\\\": \\\"string\\\"}, \\\"quantity\\\": {\\\"default\\\": 1.0, \\\"description\\\": \\\"Кількість одиниць / місць\\\", \\\"title\\\": \\\"Quantity\\\", \\\"type\\\": \\\"number\\\"}, \\\"price\\\": {\\\"anyOf\\\": [{\\\"type\\\": \\\"number\\\"}, {\\\"type\\\": \\\"null\\\"}], \\\"default\\\": null, \\\"description\\\": \\\"Ціна за одиницю, грн\\\", \\\"title\\\": \\\"Price\\\"}, \\\"total\\\": {\\\"anyOf\\\": [{\\\"type\\\": \\\"number\\\"}, {\\\"type\\\": \\\"null\\\"}], \\\"default\\\": null, \\\"description\\\": \\\"Вартість позиції, грн\\\", \\\"title\\\": \\\"Total\\\"}}, \\\"required\\\": [\\\"name\\\"], \\\"title\\\": \\\"WaybillItem\\\", \\\"type\\\": \\\"object\\\"}}, \\\"properties\\\": {\\\"reasoning\\\": {\\\"description\\\": \\\"Chain-of-Thought: 1) виправлення помилок OCR (схожі літери, латиниця/кирилиця, розірвані числа); 2) звірка з сутностями BERT (ЛР5); 3) визначення ролей (відправник/одержувач); 4) арифметична перевірка: сума позицій = сумі до сплати, ПДВ входить у суму.\\\", \\\"title\\\": \\\"Reasoning\\\", \\\"type\\\": \\\"string\\\"}, \\\"carrier_name\\\": {\\\"anyOf\\\": [{\\\"type\\\": \\\"string\\\"}, {\\\"type\\\": \\\"null\\\"}], \\\"default\\\": null, \\\"description\\\": \\\"Перевізник (назва юрособи)\\\", \\\"title\\\": \\\"Carrier Name\\\"}, \\\"edrpou\\\": {\\\"anyOf\\\": [{\\\"type\\\": \\\"string\\\"}, {\\\"type\\\": \\\"null\\\"}], \\\"default\\\": null, \\\"description\\\": \\\"Код ЄДРПОУ перевізника (8 цифр)\\\", \\\"title\\\": \\\"Edrpou\\\"}, \\\"waybill_number\\\": {\\\"anyOf\\\": [{\\\"type\\\": \\\"string\\\"}, {\\\"type\\\": \\\"null\\\"}], \\\"default\\\": null, \\\"description\\\": \\\"Номер експрес-накладної (14 цифр, без пробілів)\\\", \\\"title\\\": \\\"Waybill Number\\\"}, \\\"date\\\": {\\\"anyOf\\\": [{\\\"type\\\": \\\"string\\\"}, {\\\"type\\\": \\\"null\\\"}], \\\"default\\\": null, \\\"description\\\": \\\"Дата оформлення у форматі YYYY-MM-DD\\\", \\\"title\\\": \\\"Date\\\"}, \\\"sender_name\\\": {\\\"anyOf\\\": [{\\\"type\\\": \\\"string\\\"}, {\\\"type\\\": \\\"null\\\"}], \\\"default\\\": null, \\\"description\\\": \\\"ПІБ відправника\\\", \\\"title\\\": \\\"Sender Name\\\"}, \\\"sender_city\\\": {\\\"anyOf\\\": [{\\\"type\\\": \\\"string\\\"}, {\\\"type\\\": \\\"null\\\"}], \\\"default\\\": null, \\\"description\\\": \\\"Місто відправника\\\", \\\"title\\\": \\\"Sender City\\\"}, \\\"recipient_name\\\": {\\\"anyOf\\\": [{\\\"type\\\": \\\"string\\\"}, {\\\"type\\\": \\\"null\\\"}], \\\"default\\\": null, \\\"description\\\": \\\"ПІБ одержувача\\\", \\\"title\\\": \\\"Recipient Name\\\"}, \\\"recipient_city\\\": {\\\"anyOf\\\": [{\\\"type\\\": \\\"string\\\"}, {\\\"type\\\": \\\"null\\\"}], \\\"default\\\": null, \\\"description\\\": \\\"Місто одержувача\\\", \\\"title\\\": \\\"Recipient City\\\"}, \\\"weight_kg\\\": {\\\"anyOf\\\": [{\\\"type\\\": \\\"number\\\"}, {\\\"type\\\": \\\"null\\\"}], \\\"default\\\": null, \\\"description\\\": \\\"Вага, кг\\\", \\\"title\\\": \\\"Weight Kg\\\"}, \\\"places\\\": {\\\"anyOf\\\": [{\\\"type\\\": \\\"integer\\\"}, {\\\"type\\\": \\\"null\\\"}], \\\"default\\\": null, \\\"description\\\": \\\"Кількість місць\\\", \\\"title\\\": \\\"Places\\\"}, \\\"declared_value\\\": {\\\"anyOf\\\": [{\\\"type\\\": \\\"number\\\"}, {\\\"type\\\": \\\"null\\\"}], \\\"default\\\": null, \\\"description\\\": \\\"Оголошена цінність, грн\\\", \\\"title\\\": \\\"Declared Value\\\"}, \\\"items\\\": {\\\"description\\\": \\\"Платні позиції (послуги), які входять у суму до сплати\\\", \\\"items\\\": {\\\"$ref\\\": \\\"#/$defs/WaybillItem\\\"}, \\\"title\\\": \\\"Items\\\", \\\"type\\\": \\\"array\\\"}, \\\"vat_rate\\\": {\\\"anyOf\\\": [{\\\"type\\\": \\\"number\\\"}, {\\\"type\\\": \\\"null\\\"}], \\\"default\\\": null, \\\"description\\\": \\\"Ставка ПДВ, %\\\", \\\"title\\\": \\\"Vat Rate\\\"}, \\\"total_amount\\\": {\\\"anyOf\\\": [{\\\"type\\\": \\\"number\\\"}, {\\\"type\\\": \\\"null\\\"}], \\\"default\\\": null, \\\"description\\\": \\\"Сума до сплати, грн (TOTAL)\\\", \\\"title\\\": \\\"Total Amount\\\"}, \\\"payment_method\\\": {\\\"anyOf\\\": [{\\\"type\\\": \\\"string\\\"}, {\\\"type\\\": \\\"null\\\"}], \\\"default\\\": null, \\\"description\\\": \\\"Спосіб оплати (готівка / безготівковий)\\\", \\\"title\\\": \\\"Payment Method\\\"}}, \\\"required\\\": [\\\"reasoning\\\"], \\\"title\\\": \\\"ExtractedWaybill\\\", \\\"type\\\": \\\"object\\\"}\\nВИМОГИ:\\n- Поверни ТІЛЬКИ чистий JSON-об'єкт без маркдаун-тегів.\\n- Спочатку заповни поле reasoning: опиши виправлення OCR, звірку з BERT і арифметичну перевірку суми.\\n- Не вигадуй значень: якщо поле неможливо надійно відновити з тексту — став null.\\n- Номер накладної — рівно 14 цифр без пробілів (у тексті його частини можуть стояти в різних рядках).\\n- Використовуй точні імена ключів зі схеми.\\n\\nПРИКЛАД ОБРОБКИ (умовні дані, не з цього документа):\\nТекст: 'ТОВ ЕКСПРЕС-ЛОГІСТИК | ЄДРПОУ 12345678 | ЕКСПРЕС-НАКЛАДНА № | 5900 1234 567890 | ДАТН ОФОРМЛЕННЯ ПТ 05.03.2026 | ВІДПРАВНИК | ПЕТРЕНКО ОЛЕГ | М.ЛЬВІВ | ОДЕРЧУВАЧ | ІВАНЕНКО ОЛЬГА | М.КИЇВ | ВАГА: 2 КГ | МІCЦb: 1 | ОГОЛОШЕНА ЦІННІСТЬ: 500 ГРН | ДОСТАВКУ СПЛАЧУЄ ВІДПРАВНИК: 120 ГРН, В ТОМУ ЧИСЛІ ПДВ 20% | БЕЗГОТІВКОВИЙ РОЗРАЖУНОК'\\nВідповідь: {\\n \\\"reasoning\\\": \\\"ДАТН→ДАТА, ОДЕРЧУВАЧ→ОДЕРЖУВАЧ, РОЗРАЖУНОК→РОЗРАХУНОК, МІCЦb→МІСЦЬ; номер 5900+1234+567890 = 59001234567890 (14 цифр); дата 05.03.2026 → 2026-03-05; платна позиція одна — доставка 120 грн; сума позицій 120 = до сплати 120; ПДВ 20% входить у суму (20 грн).\\\",\\n \\\"carrier_name\\\": \\\"ТОВ «Експрес-Логістик»\\\", \\\"edrpou\\\": \\\"12345678\\\", \\\"waybill_number\\\": \\\"59001234567890\\\", \\\"date\\\": \\\"2026-03-05\\\",\\n \\\"sender_name\\\": \\\"Петренко Олег\\\", \\\"sender_city\\\": \\\"Львів\\\", \\\"recipient_name\\\": \\\"Іваненко Ольга\\\", \\\"recipient_city\\\": \\\"Київ\\\",\\n \\\"weight_kg\\\": 2.0, \\\"places\\\": 1, \\\"declared_value\\\": 500.0,\\n \\\"items\\\": [{\\\"name\\\": \\\"Доставка\\\", \\\"quantity\\\": 1.0, \\\"price\\\": 120.0, \\\"total\\\": 120.0}],\\n \\\"vat_rate\\\": 20.0, \\\"total_amount\\\": 120.0, \\\"payment_method\\\": \\\"безготівковий\\\"\\n}\";\nconst ocr = ($json['OCR-текст накладної'] || '').trim();\nconst bert = ($json['Сутності BERT (JSON, необов\\'язково)'] || '').trim();\nlet user = '=== ДЖЕРЕЛО 1: Сирий текст з Лабораторної № 4 (OCR) ===\\n' + ocr;\nif (bert) user += '\\n\\n=== ДЖЕРЕЛО 2: Сутності BERT з Лабораторної № 5 ===\\n' + bert;\nreturn [{ json: {\n  ocr_text: ocr,\n  body: {\n    model: \"qwen/qwen3.8-27b\",\n    temperature: 0,\n    max_tokens: 1000,\n    reasoning_effort: 'none',\n    response_format: { type: 'json_object' },\n    messages: [ { role: 'system', content: SYSTEM_PROMPT }, { role: 'user', content: user } ],\n  },\n} }];"
+      }
+    },
+    {
+      "id": "0211bb36-4bc6-4785-ad1a-bbe81f777594",
+      "name": "HTTP: Groq LLM",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        440,
+        0
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.groq.com/openai/v1/chat/completions",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify($json.body) }}",
+        "options": {
+          "timeout": 120000
+        }
+      }
+    },
+    {
+      "id": "cdf05393-c0ae-4142-bccd-333a40c31efd",
+      "name": "Code: валідація",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        660,
+        0
+      ],
+      "parameters": {
+        "jsCode": "// Парсинг відповіді LLM та детермінована бізнес-валідація (як validate() у Colab)\nconst resp = $input.first().json;\nconst content = (resp.choices?.[0]?.message?.content || '').replace(/<think>[\\s\\S]*?<\\/think>/g, '').trim();\nlet d = {}; const problems = [];\ntry { d = JSON.parse(content); } catch (e) { problems.push('відповідь не є JSON: ' + e.message); }\nconst items = Array.isArray(d.items) ? d.items : [];\nconst calc_sum = Math.round(items.reduce((s, it) => s + (typeof it.total === 'number' ? it.total : 0), 0) * 100) / 100;\nconst doc_total = typeof d.total_amount === 'number' ? d.total_amount : 0;\nconst discrepancy = Math.round(Math.abs(calc_sum - doc_total) * 100) / 100;\nif (doc_total <= 0) problems.push('немає суми до сплати');\nif (discrepancy > 0.05) problems.push(`сума позицій ${calc_sum} ≠ TOTAL ${doc_total}`);\nif (!d.carrier_name) problems.push('немає перевізника');\nif (!/^\\d{14}$/.test(d.waybill_number || '')) problems.push('номер накладної не 14 цифр');\nif (!/^\\d{4}-\\d{2}-\\d{2}$/.test(d.date || '')) problems.push('дата не у форматі YYYY-MM-DD');\nconst vat = d.vat_rate && doc_total ? Math.round(doc_total * d.vat_rate / (100 + d.vat_rate) * 100) / 100 : null;\nreturn [{ json: {\n  is_valid: problems.length === 0,\n  problems: problems.join('; '),\n  calc_sum, doc_total, discrepancy, vat_included: vat,\n  model: resp.model, usage_tokens: resp.usage?.total_tokens ?? null,\n  reasoning: d.reasoning || '',\n  carrier_name: d.carrier_name ?? null, edrpou: d.edrpou ?? null, waybill_number: d.waybill_number ?? null,\n  date: d.date ?? null, sender_name: d.sender_name ?? null, sender_city: d.sender_city ?? null,\n  recipient_name: d.recipient_name ?? null, recipient_city: d.recipient_city ?? null,\n  weight_kg: d.weight_kg ?? null, places: d.places ?? null, declared_value: d.declared_value ?? null,\n  vat_rate: d.vat_rate ?? null, payment_method: d.payment_method ?? null,\n  items: JSON.stringify(items),\n} }];"
+      }
+    },
+    {
+      "id": "eb9bfb74-59ac-4f3d-97ca-8cfbbacd77a8",
+      "name": "IF: is_valid",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        880,
+        0
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "50c54c25-b7bb-4ea5-84ac-34555bca147f",
+              "leftValue": "={{ $json.is_valid }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "84e11baf-e679-4a3d-a57c-e5163c8dbad7",
+      "name": "Google Sheets: валідні",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.5,
+      "position": [
+        1100,
+        -100
+      ],
+      "parameters": {
+        "operation": "append",
+        "documentId": {
+          "__rl": true,
+          "value": "1XwjfG--Ue8BiH_DeKbkx70k81vQMOOTa1Ypt2gF3h44",
+          "mode": "id"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": "gid=0",
+          "mode": "list",
+          "cachedResultName": "Аркуш1"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "Оброблено": "={{ $now.setZone('Europe/Kyiv').toFormat('dd.MM.yyyy HH:mm:ss') }}",
+            "Номер накладної": "={{ $json.waybill_number }}",
+            "Дата": "={{ $json.date }}",
+            "Перевізник": "={{ $json.carrier_name }}",
+            "Відправник": "={{ $json.sender_name }}",
+            "Місто відправника": "={{ $json.sender_city }}",
+            "Одержувач": "={{ $json.recipient_name }}",
+            "Місто одержувача": "={{ $json.recipient_city }}",
+            "Вага, кг": "={{ $json.weight_kg }}",
+            "Оголошена цінність": "={{ $json.declared_value }}",
+            "До сплати": "={{ $json.doc_total }}",
+            "ПДВ у сумі": "={{ $json.vat_included }}",
+            "Модель": "={{ $json.model }}"
+          },
+          "matchingColumns": [],
+          "schema": [
+            {
+              "id": "Оброблено",
+              "displayName": "Оброблено",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "Номер накладної",
+              "displayName": "Номер накладної",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "Дата",
+              "displayName": "Дата",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "Перевізник",
+              "displayName": "Перевізник",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "Відправник",
+              "displayName": "Відправник",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "Місто відправника",
+              "displayName": "Місто відправника",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "Одержувач",
+              "displayName": "Одержувач",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "Місто одержувача",
+              "displayName": "Місто одержувача",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "Вага, кг",
+              "displayName": "Вага, кг",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "Оголошена цінність",
+              "displayName": "Оголошена цінність",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "До сплати",
+              "displayName": "До сплати",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "ПДВ у сумі",
+              "displayName": "ПДВ у сумі",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "Модель",
+              "displayName": "Модель",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            }
+          ]
+        },
+        "options": {}
+      },
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "E0ljppE5v5J7oqs8",
+          "name": "Google Sheets account"
+        }
+      }
+    },
+    {
+      "id": "d68a0e51-ad0d-45ea-989f-d3a7638ceb6d",
+      "name": "Telegram: бухгалтеру (HITL)",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [
+        1100,
+        120
+      ],
+      "parameters": {
+        "chatId": "-1006030255771",
+        "text": "=⚠️ Накладна потребує ручної перевірки (Human-in-the-Loop)\nПричини: {{ $json.problems }}\nСума позицій: {{ $json.calc_sum }} | До сплати: {{ $json.doc_total }} | Розбіжність: {{ $json.discrepancy }}\nНомер: {{ $json.waybill_number }} | Дата: {{ $json.date }}\nВідправник: {{ $json.sender_name }} ({{ $json.sender_city }}) → Одержувач: {{ $json.recipient_name }} ({{ $json.recipient_city }})\n\n🧠 reasoning:\n{{ $json.reasoning.slice(0, 2500) }}",
+        "additionalFields": {
+          "appendAttribution": false
+        }
+      },
+      "credentials": {
+        "telegramApi": {
+          "id": "j9BRNDAB0bgQUFWz",
+          "name": "Telegram account"
+        }
+      }
+    }
+  ],
+  "connections": {
+    "Form Trigger": {
+      "main": [
+        [
+          {
+            "node": "Побудова промпту",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Побудова промпту": {
+      "main": [
+        [
+          {
+            "node": "HTTP: Groq LLM",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "HTTP: Groq LLM": {
+      "main": [
+        [
+          {
+            "node": "Code: валідація",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Code: валідація": {
+      "main": [
+        [
+          {
+            "node": "IF: is_valid",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "IF: is_valid": {
+      "main": [
+        [
+          {
+            "node": "Google Sheets: валідні",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Telegram: бухгалтеру (HITL)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "pinData": {}
+}
