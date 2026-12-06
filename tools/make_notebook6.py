@@ -95,17 +95,22 @@ md("""## Крок 3. Експеримент із Temperature
 щоб побачити нестабільність. Потім той самий «наївний» промпт при T = 0.0 (2 рази).""")
 code("""def ask(messages, temperature, json_mode=False):
     \"\"\"Виклик Groq; для моделей Qwen3 вимикаємо «думання» вголос, щоб у відповіді був лише результат.\"\"\"
-    kw = dict(model=MODEL, temperature=temperature, messages=messages)
+    # max_tokens=1000: безкоштовний тариф Groq для цієї моделі обмежує вихід 1000 токенів/хв (OTPM)
+    kw = dict(model=MODEL, temperature=temperature, messages=messages, max_tokens=1000)
     if json_mode:
         kw["response_format"] = {"type": "json_object"}
     if MODEL.startswith("qwen/qwen3"):
         kw["reasoning_effort"] = "none"
-    try:
-        r = client_groq.chat.completions.create(**kw)
-    except Exception as e:                       # якщо модель не підтримує reasoning_effort
-        if "reasoning" not in str(e):
+    for attempt in range(6):
+        try:
+            r = client_groq.chat.completions.create(**kw)
+            break
+        except Exception as e:
+            if "reasoning" in str(e) and "reasoning_effort" in kw:   # модель не підтримує reasoning_effort
+                kw.pop("reasoning_effort"); continue
+            if "rate_limit" in str(e) and attempt < 5:               # ліміт токенів за хвилину — чекаємо
+                print(f"   [rate limit] очікування 30 с (спроба {attempt + 1})"); time.sleep(30); continue
             raise
-        kw.pop("reasoning_effort"); r = client_groq.chat.completions.create(**kw)
     return re.sub(r"<think>.*?</think>", "", r.choices[0].message.content or "", flags=re.S).strip()
 
 def try_json(s):
@@ -189,6 +194,11 @@ show(llm_data, "N = 3")
 print("\\nПовторний запуск при T = 0.0 дав ідентичний JSON:", raw_n3 == raw_n3_again)""")
 code("""raw_n5, llm_data_n5 = extract(raw_ocr_text_n5)
 show(llm_data_n5, "N = 5")""")
+code("""# Поле reasoning (Chain-of-Thought) з перенесенням рядків — для зручного читання
+import textwrap
+for title, d in [("N = 3", llm_data), ("N = 5", llm_data_n5)]:
+    print(f"===== reasoning, {title} =====")
+    print(textwrap.fill(d.reasoning, width=60), "\\n")""")
 
 md("""## Крок 5. Порівняння BERT (Лаб. 5) та LLM (Лаб. 6)
 Еталон (ground truth) складено вручну з оригінального фото накладної (телефони не включено).
@@ -275,22 +285,23 @@ pd.set_option("display.max_colwidth", None)
 display(df_benchmark)""")
 
 md("""## Крок 6. Програмна бізнес-валідація (арифметика + обов'язкові поля)
+Блокуючі умови — як у методичці (сума > 0, розбіжність ≤ 0.05, є перевізник) + коректна дата; невідновлений номер накладної — попередження.
 Ця сама логіка переноситься у вузол Code в n8n.""")
 code("""def validate(d: ExtractedWaybill):
     calc_sum = round(sum(it.total for it in d.items if it.total is not None), 2)
     doc_total = d.total_amount or 0.0
     discrepancy = round(abs(calc_sum - doc_total), 2)
-    problems = []
+    problems, warnings = [], []              # problems блокують запис, warnings лише позначаються
     if doc_total <= 0:                       problems.append("немає суми до сплати")
     if discrepancy > 0.05:                   problems.append(f"сума позицій {calc_sum} ≠ TOTAL {doc_total}")
     if not d.carrier_name:                   problems.append("немає перевізника")
-    if not re.fullmatch(r"\\d{14}", d.waybill_number or ""):
-        problems.append("номер накладної не 14 цифр")
     if not d.date or not re.fullmatch(r"\\d{4}-\\d{2}-\\d{2}", d.date):
         problems.append("дата не у форматі YYYY-MM-DD")
+    if not re.fullmatch(r"\\d{14}", d.waybill_number or ""):
+        warnings.append("номер накладної не відновлено (не 14 цифр)")
     vat = round(doc_total * d.vat_rate / (100 + d.vat_rate), 2) if (d.vat_rate and doc_total) else None
     return {"calc_sum": calc_sum, "doc_total": doc_total, "discrepancy": discrepancy, "vat_included": vat,
-            "is_valid": not problems, "problems": problems}
+            "is_valid": not problems, "problems": problems, "warnings": warnings}
 
 for title, d in [("N = 3", llm_data), ("N = 5", llm_data_n5)]:
     v = validate(d)
@@ -298,6 +309,8 @@ for title, d in [("N = 3", llm_data), ("N = 5", llm_data_n5)]:
     print(f"Розрахована сума окремих позицій: {v['calc_sum']:.2f}")
     print(f"Сума, заявлена в накладній (TOTAL): {v['doc_total']:.2f}")
     print(f"Абсолютна розбіжність: {v['discrepancy']:.2f};  ПДВ у сумі: {v['vat_included']}")
+    if v["warnings"]:
+        print("Попередження:", "; ".join(v["warnings"]))
     if v["is_valid"]:
         print("[✓] СТАТУС: VALIDATION PASSED. Документ консистентний -> Маршрутизація в Google Sheets.")
     else:
@@ -322,6 +335,11 @@ with open("n8n_groq_body.json", "w", encoding="utf-8") as f:
     json.dump(n8n_body, f, ensure_ascii=False, indent=2)
 print("[+] Збережено:", [f for f in os.listdir(".") if f.endswith((".json", ".csv")) and f != "ner_extracted.json"])
 print("Модель для n8n:", MODEL, "| довжина system prompt:", len(system_prompt), "символів")""")
+
+code("""# Вміст збережених результатів (для репозиторію та звіту)
+for fn in ["llm_extracted_N3.json", "llm_extracted_N5.json"]:
+    print(f"===== {fn} =====")
+    print(open(fn, encoding="utf-8").read())""")
 
 nb = nbf.v4.new_notebook()
 nb["cells"] = C

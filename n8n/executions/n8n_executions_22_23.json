@@ -1,0 +1,82 @@
+{
+  "exec_22": {
+    "execution_id": 22,
+    "input": "ocr_result_noisy.txt (N=3) + ner_extracted.json",
+    "model": "qwen/qwen3.8-27b",
+    "usage": {
+      "prompt_tokens": 2928,
+      "completion_tokens": 882,
+      "total_tokens": 3810,
+      "total_time": 3.41
+    },
+    "llm_output": {
+      "carrier_name": "ТОВ «Нова Пошта»",
+      "edrpou": null,
+      "waybill_number": null,
+      "date": "2026-07-20",
+      "sender_name": "Півнінна Анастасія Вадимівна",
+      "sender_city": "Івано-Франківськ",
+      "recipient_name": "Ковтун Лідія",
+      "recipient_city": "Бучач",
+      "weight_kg": 0.5,
+      "places": 1,
+      "declared_value": 200.0,
+      "items": [
+        {
+          "name": "Доставка документів",
+          "quantity": 1.0,
+          "price": 90.0,
+          "total": 90.0
+        }
+      ],
+      "vat_rate": 20.0,
+      "total_amount": 90.0,
+      "payment_method": "готівковий"
+    },
+    "validation": {
+      "is_valid": true,
+      "problems": "",
+      "warnings": "номер накладної не відновлено (не 14 цифр)",
+      "calc_sum": 90,
+      "doc_total": 90,
+      "discrepancy": 0,
+      "vat_included": 15
+    },
+    "branch": "Google Sheets: валідні (рядок додано)"
+  },
+  "exec_23": {
+    "execution_id": 23,
+    "input": "ocr_result_noisy_N5.txt (N=5) + ner_extracted.json",
+    "model": "qwen/qwen3.8-27b",
+    "usage": {
+      "prompt_tokens": 2574,
+      "completion_tokens": 901,
+      "total_tokens": 3475,
+      "total_time": 2.9
+    },
+    "llm_output": {
+      "carrier_name": "Нова Пошта",
+      "edrpou": null,
+      "waybill_number": null,
+      "date": null,
+      "sender_name": "Анастасія Вадимівна",
+      "sender_city": "Івано-Франківськ",
+      "recipient_name": "Іваненко Сергій",
+      "recipient_city": "Бучач",
+      "weight_kg": null,
+      "places": null,
+      "declared_value": null,
+      "items": [],
+      "vat_rate": null,
+      "total_amount": null,
+      "payment_method": null
+    },
+    "reasoning_excerpt": "'Ів Микаипо Серг' (BERT) → 'Іваненко Сергій' (гіпотетичне відновлення ПІБ одержувача ...)",
+    "validation": {
+      "is_valid": false,
+      "problems": "немає суми до сплати; дата не у форматі YYYY-MM-DD",
+      "warnings": "номер накладної не відновлено (не 14 цифр)"
+    },
+    "branch": "Telegram: бухгалтеру (HITL), message_id 17, ok=true"
+  }
+}

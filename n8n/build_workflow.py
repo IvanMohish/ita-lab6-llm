@@ -27,7 +27,8 @@ return [{ json: {
 validate_js = r"""// Парсинг відповіді LLM та детермінована бізнес-валідація (як validate() у Colab)
 const resp = $input.first().json;
 const content = (resp.choices?.[0]?.message?.content || '').replace(/<think>[\s\S]*?<\/think>/g, '').trim();
-let d = {}; const problems = [];
+let d = {}; const problems = []; const warnings = [];   // problems блокують запис, warnings лише позначаються
+if (resp.error) problems.push('помилка LLM API: ' + (resp.error.message || JSON.stringify(resp.error)).slice(0, 300));
 try { d = JSON.parse(content); } catch (e) { problems.push('відповідь не є JSON: ' + e.message); }
 const items = Array.isArray(d.items) ? d.items : [];
 const calc_sum = Math.round(items.reduce((s, it) => s + (typeof it.total === 'number' ? it.total : 0), 0) * 100) / 100;
@@ -36,12 +37,13 @@ const discrepancy = Math.round(Math.abs(calc_sum - doc_total) * 100) / 100;
 if (doc_total <= 0) problems.push('немає суми до сплати');
 if (discrepancy > 0.05) problems.push(`сума позицій ${calc_sum} ≠ TOTAL ${doc_total}`);
 if (!d.carrier_name) problems.push('немає перевізника');
-if (!/^\d{14}$/.test(d.waybill_number || '')) problems.push('номер накладної не 14 цифр');
 if (!/^\d{4}-\d{2}-\d{2}$/.test(d.date || '')) problems.push('дата не у форматі YYYY-MM-DD');
+if (!/^\d{14}$/.test(d.waybill_number || '')) warnings.push('номер накладної не відновлено (не 14 цифр)');
 const vat = d.vat_rate && doc_total ? Math.round(doc_total * d.vat_rate / (100 + d.vat_rate) * 100) / 100 : null;
 return [{ json: {
   is_valid: problems.length === 0,
   problems: problems.join('; '),
+  warnings: warnings.join('; '),
   calc_sum, doc_total, discrepancy, vat_included: vat,
   model: resp.model, usage_tokens: resp.usage?.total_tokens ?? null,
   reasoning: d.reasoning || '',
@@ -61,7 +63,7 @@ cols = {
     "Місто відправника": "={{ $json.sender_city }}", "Одержувач": "={{ $json.recipient_name }}",
     "Місто одержувача": "={{ $json.recipient_city }}", "Вага, кг": "={{ $json.weight_kg }}",
     "Оголошена цінність": "={{ $json.declared_value }}", "До сплати": "={{ $json.doc_total }}",
-    "ПДВ у сумі": "={{ $json.vat_included }}", "Модель": "={{ $json.model }}",
+    "ПДВ у сумі": "={{ $json.vat_included }}", "Модель": "={{ $json.model }}", "Попередження": "={{ $json.warnings }}",
 }
 nodes = [
     {"id": nid(), "name": "Form Trigger", "type": "n8n-nodes-base.formTrigger", "typeVersion": 2.2, "position": [0, 0],
@@ -78,7 +80,9 @@ nodes = [
      "parameters": {"method": "POST", "url": "https://api.groq.com/openai/v1/chat/completions",
                     "authentication": "genericCredentialType", "genericAuthType": "httpHeaderAuth",
                     "sendBody": True, "specifyBody": "json", "jsonBody": "={{ JSON.stringify($json.body) }}",
-                    "options": {"timeout": 120000}}},
+                    "options": {"timeout": 120000}},
+     # повтор при збої (Groq іноді повертає json_validate_failed) і вихід помилки -> валідація -> HITL
+     "retryOnFail": True, "maxTries": 3, "waitBetweenTries": 5000, "onError": "continueErrorOutput"},
     {"id": nid(), "name": "Code: валідація", "type": "n8n-nodes-base.code", "typeVersion": 2, "position": [660, 0],
      "parameters": {"jsCode": validate_js}},
     {"id": nid(), "name": "IF: is_valid", "type": "n8n-nodes-base.if", "typeVersion": 2.2, "position": [880, 0],
@@ -99,6 +103,7 @@ nodes = [
      "parameters": {"chatId": CHAT_ID,
                     "text": "=⚠️ Накладна потребує ручної перевірки (Human-in-the-Loop)\n"
                             "Причини: {{ $json.problems }}\n"
+                            "Попередження: {{ $json.warnings }}\n"
                             "Сума позицій: {{ $json.calc_sum }} | До сплати: {{ $json.doc_total }} | Розбіжність: {{ $json.discrepancy }}\n"
                             "Номер: {{ $json.waybill_number }} | Дата: {{ $json.date }}\n"
                             "Відправник: {{ $json.sender_name }} ({{ $json.sender_city }}) → Одержувач: {{ $json.recipient_name }} ({{ $json.recipient_city }})\n\n"
@@ -111,7 +116,8 @@ conn = lambda a, b, idx=0: None
 connections = {
     "Form Trigger": {"main": [[{"node": "Побудова промпту", "type": "main", "index": 0}]]},
     "Побудова промпту": {"main": [[{"node": "HTTP: Groq LLM", "type": "main", "index": 0}]]},
-    "HTTP: Groq LLM": {"main": [[{"node": "Code: валідація", "type": "main", "index": 0}]]},
+    "HTTP: Groq LLM": {"main": [[{"node": "Code: валідація", "type": "main", "index": 0}],
+                                 [{"node": "Code: валідація", "type": "main", "index": 0}]]},
     "Code: валідація": {"main": [[{"node": "IF: is_valid", "type": "main", "index": 0}]]},
     "IF: is_valid": {"main": [[{"node": "Google Sheets: валідні", "type": "main", "index": 0}],
                                [{"node": "Telegram: бухгалтеру (HITL)", "type": "main", "index": 0}]]},

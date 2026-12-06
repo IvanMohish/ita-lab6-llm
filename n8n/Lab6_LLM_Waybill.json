@@ -2,7 +2,7 @@
   "name": "ЛР6: LLM-екстракція накладної (Groq + HITL)",
   "nodes": [
     {
-      "id": "7192ae9b-e5ca-4c9c-be36-d04d1324220d",
+      "id": "6cca5fce-8dc9-41a6-9dbb-f4c5a2d85fbc",
       "name": "Form Trigger",
       "type": "n8n-nodes-base.formTrigger",
       "typeVersion": 2.2,
@@ -10,7 +10,7 @@
         0,
         0
       ],
-      "webhookId": "ac194cfd-b180-40cc-8923-9ddf3d3e7d86",
+      "webhookId": "12fdf4ca-3e60-4cc8-a785-cbba4762d99a",
       "parameters": {
         "formTitle": "ЛР6: OCR-текст накладної → LLM",
         "formDescription": "Вставте сирий текст накладної після OCR (ЛР4). Сутності BERT (ЛР5) — необов'язково.",
@@ -31,7 +31,7 @@
       }
     },
     {
-      "id": "c5c36264-c834-4016-b915-6ac73bf6d707",
+      "id": "c0ea2295-7b37-499f-9e72-b65e52ce512f",
       "name": "Побудова промпту",
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
@@ -44,7 +44,7 @@
       }
     },
     {
-      "id": "0211bb36-4bc6-4785-ad1a-bbe81f777594",
+      "id": "f2a694e1-dc49-499b-a0ef-84337b54a04a",
       "name": "HTTP: Groq LLM",
       "type": "n8n-nodes-base.httpRequest",
       "typeVersion": 4.2,
@@ -63,10 +63,14 @@
         "options": {
           "timeout": 120000
         }
-      }
+      },
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 5000,
+      "onError": "continueErrorOutput"
     },
     {
-      "id": "cdf05393-c0ae-4142-bccd-333a40c31efd",
+      "id": "ed8c8eb2-ef96-4e73-919c-e291d4c837c4",
       "name": "Code: валідація",
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
@@ -75,11 +79,11 @@
         0
       ],
       "parameters": {
-        "jsCode": "// Парсинг відповіді LLM та детермінована бізнес-валідація (як validate() у Colab)\nconst resp = $input.first().json;\nconst content = (resp.choices?.[0]?.message?.content || '').replace(/<think>[\\s\\S]*?<\\/think>/g, '').trim();\nlet d = {}; const problems = [];\ntry { d = JSON.parse(content); } catch (e) { problems.push('відповідь не є JSON: ' + e.message); }\nconst items = Array.isArray(d.items) ? d.items : [];\nconst calc_sum = Math.round(items.reduce((s, it) => s + (typeof it.total === 'number' ? it.total : 0), 0) * 100) / 100;\nconst doc_total = typeof d.total_amount === 'number' ? d.total_amount : 0;\nconst discrepancy = Math.round(Math.abs(calc_sum - doc_total) * 100) / 100;\nif (doc_total <= 0) problems.push('немає суми до сплати');\nif (discrepancy > 0.05) problems.push(`сума позицій ${calc_sum} ≠ TOTAL ${doc_total}`);\nif (!d.carrier_name) problems.push('немає перевізника');\nif (!/^\\d{14}$/.test(d.waybill_number || '')) problems.push('номер накладної не 14 цифр');\nif (!/^\\d{4}-\\d{2}-\\d{2}$/.test(d.date || '')) problems.push('дата не у форматі YYYY-MM-DD');\nconst vat = d.vat_rate && doc_total ? Math.round(doc_total * d.vat_rate / (100 + d.vat_rate) * 100) / 100 : null;\nreturn [{ json: {\n  is_valid: problems.length === 0,\n  problems: problems.join('; '),\n  calc_sum, doc_total, discrepancy, vat_included: vat,\n  model: resp.model, usage_tokens: resp.usage?.total_tokens ?? null,\n  reasoning: d.reasoning || '',\n  carrier_name: d.carrier_name ?? null, edrpou: d.edrpou ?? null, waybill_number: d.waybill_number ?? null,\n  date: d.date ?? null, sender_name: d.sender_name ?? null, sender_city: d.sender_city ?? null,\n  recipient_name: d.recipient_name ?? null, recipient_city: d.recipient_city ?? null,\n  weight_kg: d.weight_kg ?? null, places: d.places ?? null, declared_value: d.declared_value ?? null,\n  vat_rate: d.vat_rate ?? null, payment_method: d.payment_method ?? null,\n  items: JSON.stringify(items),\n} }];"
+        "jsCode": "// Парсинг відповіді LLM та детермінована бізнес-валідація (як validate() у Colab)\nconst resp = $input.first().json;\nconst content = (resp.choices?.[0]?.message?.content || '').replace(/<think>[\\s\\S]*?<\\/think>/g, '').trim();\nlet d = {}; const problems = []; const warnings = [];   // problems блокують запис, warnings лише позначаються\nif (resp.error) problems.push('помилка LLM API: ' + (resp.error.message || JSON.stringify(resp.error)).slice(0, 300));\ntry { d = JSON.parse(content); } catch (e) { problems.push('відповідь не є JSON: ' + e.message); }\nconst items = Array.isArray(d.items) ? d.items : [];\nconst calc_sum = Math.round(items.reduce((s, it) => s + (typeof it.total === 'number' ? it.total : 0), 0) * 100) / 100;\nconst doc_total = typeof d.total_amount === 'number' ? d.total_amount : 0;\nconst discrepancy = Math.round(Math.abs(calc_sum - doc_total) * 100) / 100;\nif (doc_total <= 0) problems.push('немає суми до сплати');\nif (discrepancy > 0.05) problems.push(`сума позицій ${calc_sum} ≠ TOTAL ${doc_total}`);\nif (!d.carrier_name) problems.push('немає перевізника');\nif (!/^\\d{4}-\\d{2}-\\d{2}$/.test(d.date || '')) problems.push('дата не у форматі YYYY-MM-DD');\nif (!/^\\d{14}$/.test(d.waybill_number || '')) warnings.push('номер накладної не відновлено (не 14 цифр)');\nconst vat = d.vat_rate && doc_total ? Math.round(doc_total * d.vat_rate / (100 + d.vat_rate) * 100) / 100 : null;\nreturn [{ json: {\n  is_valid: problems.length === 0,\n  problems: problems.join('; '),\n  warnings: warnings.join('; '),\n  calc_sum, doc_total, discrepancy, vat_included: vat,\n  model: resp.model, usage_tokens: resp.usage?.total_tokens ?? null,\n  reasoning: d.reasoning || '',\n  carrier_name: d.carrier_name ?? null, edrpou: d.edrpou ?? null, waybill_number: d.waybill_number ?? null,\n  date: d.date ?? null, sender_name: d.sender_name ?? null, sender_city: d.sender_city ?? null,\n  recipient_name: d.recipient_name ?? null, recipient_city: d.recipient_city ?? null,\n  weight_kg: d.weight_kg ?? null, places: d.places ?? null, declared_value: d.declared_value ?? null,\n  vat_rate: d.vat_rate ?? null, payment_method: d.payment_method ?? null,\n  items: JSON.stringify(items),\n} }];"
       }
     },
     {
-      "id": "eb9bfb74-59ac-4f3d-97ca-8cfbbacd77a8",
+      "id": "1e85b545-1a4a-4a4e-9a2e-7ae7db1a713f",
       "name": "IF: is_valid",
       "type": "n8n-nodes-base.if",
       "typeVersion": 2.2,
@@ -97,7 +101,7 @@
           },
           "conditions": [
             {
-              "id": "50c54c25-b7bb-4ea5-84ac-34555bca147f",
+              "id": "638e9bef-25f1-4a75-9201-5b017888e3fc",
               "leftValue": "={{ $json.is_valid }}",
               "rightValue": "",
               "operator": {
@@ -113,7 +117,7 @@
       }
     },
     {
-      "id": "84e11baf-e679-4a3d-a57c-e5163c8dbad7",
+      "id": "6c51d2d2-663c-4d20-b934-abf6932f1c93",
       "name": "Google Sheets: валідні",
       "type": "n8n-nodes-base.googleSheets",
       "typeVersion": 4.5,
@@ -149,7 +153,8 @@
             "Оголошена цінність": "={{ $json.declared_value }}",
             "До сплати": "={{ $json.doc_total }}",
             "ПДВ у сумі": "={{ $json.vat_included }}",
-            "Модель": "={{ $json.model }}"
+            "Модель": "={{ $json.model }}",
+            "Попередження": "={{ $json.warnings }}"
           },
           "matchingColumns": [],
           "schema": [
@@ -269,6 +274,15 @@
               "display": true,
               "type": "string",
               "canBeUsedToMatch": true
+            },
+            {
+              "id": "Попередження",
+              "displayName": "Попередження",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
             }
           ]
         },
@@ -282,7 +296,7 @@
       }
     },
     {
-      "id": "d68a0e51-ad0d-45ea-989f-d3a7638ceb6d",
+      "id": "e3b7e9cb-2948-4888-a5c6-609bbe3b0a17",
       "name": "Telegram: бухгалтеру (HITL)",
       "type": "n8n-nodes-base.telegram",
       "typeVersion": 1.2,
@@ -292,7 +306,7 @@
       ],
       "parameters": {
         "chatId": "-1006030255771",
-        "text": "=⚠️ Накладна потребує ручної перевірки (Human-in-the-Loop)\nПричини: {{ $json.problems }}\nСума позицій: {{ $json.calc_sum }} | До сплати: {{ $json.doc_total }} | Розбіжність: {{ $json.discrepancy }}\nНомер: {{ $json.waybill_number }} | Дата: {{ $json.date }}\nВідправник: {{ $json.sender_name }} ({{ $json.sender_city }}) → Одержувач: {{ $json.recipient_name }} ({{ $json.recipient_city }})\n\n🧠 reasoning:\n{{ $json.reasoning.slice(0, 2500) }}",
+        "text": "=⚠️ Накладна потребує ручної перевірки (Human-in-the-Loop)\nПричини: {{ $json.problems }}\nПопередження: {{ $json.warnings }}\nСума позицій: {{ $json.calc_sum }} | До сплати: {{ $json.doc_total }} | Розбіжність: {{ $json.discrepancy }}\nНомер: {{ $json.waybill_number }} | Дата: {{ $json.date }}\nВідправник: {{ $json.sender_name }} ({{ $json.sender_city }}) → Одержувач: {{ $json.recipient_name }} ({{ $json.recipient_city }})\n\n🧠 reasoning:\n{{ $json.reasoning.slice(0, 2500) }}",
         "additionalFields": {
           "appendAttribution": false
         }
@@ -330,6 +344,13 @@
     },
     "HTTP: Groq LLM": {
       "main": [
+        [
+          {
+            "node": "Code: валідація",
+            "type": "main",
+            "index": 0
+          }
+        ],
         [
           {
             "node": "Code: валідація",
